@@ -1,0 +1,13 @@
+{
+  "name": "app-timer",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Timer, a Pomodoro focus timer on Robutler",
+  "scripts": {
+    "check": "node test/check.mjs"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

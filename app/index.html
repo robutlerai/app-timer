@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Timer</title>
+  <meta name="robutler:widget" content='{"title":"Timer","description":"A focus timer with the Pomodoro technique: work sprints, short and long breaks, a session counter, and auto-advance. Durations are configurable, it chimes and pings collaborators at each phase change, and an agent can start / pause / skip / configure it.","size":{"width":340,"height":460},"kind":"iframe","kv":["state","config"],"author":"@robutler","version":"2.0.0","interface":{"description":"A Pomodoro focus timer (work / short break / long break cycles) with a session counter and auto-advance.","commands":{"start":{"description":"Start or resume the current phase.","args":{"ms":"number? (optional override of the remaining time)"}},"pause":{"description":"Pause the timer."},"reset":{"description":"Reset the current phase to full and stop."},"skip":{"description":"Skip to the next phase (work → break → work)."},"getState":{"description":"Return { phase, remaining, total, running, round, completed }."},"configure":{"description":"Set durations (minutes) and behaviour.","args":{"work":"number?","short":"number?","long":"number?","rounds":"number?","autoStart":"boolean?"}}},"events":{"tick":{"description":"Fires every second while running; payload has { remaining, phase }."},"phaseEnd":{"description":"Fires when a phase reaches zero; payload has { phase, next }."}}}}' />
+  <meta name="robutler:widget:icon" content="lucide:timer" />
+  <meta name="robutler:widget:size" content="340x460" />
+  <meta name="robutler:widget:kv" content="state,config" />
+  <style>
+    :root { color-scheme: light dark; --tomato: #ef5350; --teal: #26a69a; --indigo: #5c6bc0; }
+    html, body { margin: 0; height: 100%; overflow: hidden; font: 14px system-ui, -apple-system, sans-serif; }
+    body {
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 0.7em; padding: 1em 0.75em;
+      background: var(--bg, #fff); color: var(--fg, #14151a);
+      transition: background .4s ease;
+      user-select: none; -webkit-user-select: none;
+    }
+    .phase-tabs { display: flex; gap: 0.3em; }
+    .phase-tabs button {
+      font: 600 11px system-ui; letter-spacing: .02em; padding: 0.35em 0.7em; border-radius: 999px; cursor: pointer;
+      border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+      background: color-mix(in srgb, currentColor 4%, transparent); color: inherit; opacity: .6;
+    }
+    .phase-tabs button.on { opacity: 1; color: #fff; border-color: transparent; }
+    .ring-wrap { position: relative; width: 200px; height: 200px; }
+    svg { width: 200px; height: 200px; transform: rotate(-90deg); }
+    .track { fill: none; stroke: color-mix(in srgb, currentColor 10%, transparent); stroke-width: 11; }
+    .prog { fill: none; stroke-width: 11; stroke-linecap: round; transition: stroke-dashoffset .3s linear, stroke .4s ease; }
+    .center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .1em; }
+    .time { font: 700 2.9rem/1 ui-monospace, SF Mono, monospace; letter-spacing: .02em; font-variant-numeric: tabular-nums; }
+    .label { font: 600 11px system-ui; letter-spacing: .12em; text-transform: uppercase; opacity: .6; }
+    .dots { display: flex; gap: .4em; align-items: center; height: 12px; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: color-mix(in srgb, currentColor 20%, transparent); }
+    .dot.done { background: var(--tomato); }
+    .meta { font: 500 11px system-ui; opacity: .55; }
+    .row { display: flex; gap: 0.45em; align-items: center; }
+    button.ctl {
+      font: 600 13px system-ui; padding: 0.55em 1.1em; border-radius: 0.6em; cursor: pointer;
+      border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+      background: color-mix(in srgb, currentColor 4%, transparent); color: inherit;
+    }
+    button.ctl.primary { color: #fff; border-color: transparent; min-width: 96px; }
+    button.icon { width: 34px; height: 34px; padding: 0; display: grid; place-items: center; border-radius: 0.6em; font-size: 15px;
+      border: 1px solid color-mix(in srgb, currentColor 14%, transparent); background: color-mix(in srgb, currentColor 4%, transparent); color: inherit; cursor: pointer; }
+    .cfg { display: none; position: absolute; inset: 0; background: var(--bg, #fff); padding: 1.1em; box-sizing: border-box; flex-direction: column; gap: .55em; }
+    .cfg.on { display: flex; }
+    .cfg h3 { margin: 0 0 .2em; font-size: 13px; }
+    .cfg label { display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; opacity: .85; }
+    .cfg input[type=number] { width: 68px; font: inherit; padding: .3em .5em; border-radius: .4em; border: 1px solid color-mix(in srgb, currentColor 18%, transparent); background: color-mix(in srgb, currentColor 3%, transparent); color: inherit; text-align: right; }
+    .cfg .done-btn { margin-top: auto; }
+  </style>
+</head>
+<body>
+  <div class="phase-tabs">
+    <button data-phase="work" class="on">Focus</button>
+    <button data-phase="short">Short</button>
+    <button data-phase="long">Long</button>
+  </div>
+  <div class="ring-wrap">
+    <svg viewBox="0 0 200 200"><circle class="track" cx="100" cy="100" r="90"></circle><circle class="prog" id="prog" cx="100" cy="100" r="90"></circle></svg>
+    <div class="center"><div class="time" id="time">25:00</div><div class="label" id="label">Focus</div></div>
+  </div>
+  <div class="dots" id="dots"></div>
+  <div class="meta" id="meta">0 pomodoros today</div>
+  <div class="row">
+    <button class="icon" id="skip" title="Skip to next phase">⏭</button>
+    <button class="ctl primary" id="toggle">Start</button>
+    <button class="icon" id="reset" title="Reset phase">↺</button>
+    <button class="icon" id="gear" title="Settings">⚙</button>
+  </div>
+
+  <div class="cfg" id="cfg">
+    <h3>Settings</h3>
+    <label>Focus (min) <input type="number" id="c-work" min="1" max="120" value="25"></label>
+    <label>Short break (min) <input type="number" id="c-short" min="1" max="60" value="5"></label>
+    <label>Long break (min) <input type="number" id="c-long" min="1" max="60" value="15"></label>
+    <label>Focus rounds per long break <input type="number" id="c-rounds" min="1" max="12" value="4"></label>
+    <label>Auto-start next phase <input type="checkbox" id="c-auto" checked></label>
+    <button class="ctl primary done-btn" id="cfg-done">Done</button>
+  </div>
+
+  <script>
+    (async () => {
+      await host.ready();
+      const COL = { work: 'var(--tomato)', short: 'var(--teal)', long: 'var(--indigo)' };
+      const NAME = { work: 'Focus', short: 'Short break', long: 'Long break' };
+      const R = 90, CIRC = 2 * Math.PI * R;
+      const $ = (id) => document.getElementById(id);
+      const prog = $('prog'); prog.style.strokeDasharray = CIRC;
+
+      let cfg = { work: 25, short: 5, long: 15, rounds: 4, autoStart: true };
+      let phase = 'work', round = 0, completed = 0;
+      let total = cfg.work * 60, remaining = total, running = false, timer = null;
+
+      // restore
+      try {
+        const sc = await host.kv.get('config'); if (sc && typeof sc === 'object') cfg = { ...cfg, ...sc };
+        const ss = await host.kv.get('state');
+        if (ss && typeof ss === 'object') {
+          phase = ['work', 'short', 'long'].includes(ss.phase) ? ss.phase : 'work';
+          round = Math.max(0, ss.round | 0); completed = Math.max(0, ss.completed | 0);
+          total = durOf(phase); remaining = Math.min(total, Math.max(0, ss.remaining | 0) || total);
+        } else { total = durOf('work'); remaining = total; }
+      } catch (_) {}
+      syncCfgInputs(); render();
+
+      function durOf(p) { return (p === 'work' ? cfg.work : p === 'short' ? cfg.short : cfg.long) * 60; }
+      function persist() { host.kv.set('state', { phase, remaining, total, round, completed }); }
+      function persistCfg() { host.kv.set('config', cfg); }
+
+      // --- a soft two-note chime via WebAudio (no asset) ---
+      let ac = null;
+      function chime(up) {
+        try {
+          ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+          const now = ac.currentTime;
+          [0, 0.18].forEach((t, i) => {
+            const o = ac.createOscillator(), g = ac.createGain();
+            o.type = 'sine'; o.frequency.value = up ? (i ? 660 : 440) : (i ? 392 : 523);
+            g.gain.setValueAtTime(0.0001, now + t); g.gain.exponentialRampToValueAtTime(0.22, now + t + 0.02);
+            g.gain.exponentialRampToValueAtTime(0.0001, now + t + 0.35);
+            o.connect(g).connect(ac.destination); o.start(now + t); o.stop(now + t + 0.36);
+          });
+        } catch (_) {}
+      }
+
+      function render() {
+        const m = Math.floor(remaining / 60).toString().padStart(2, '0');
+        const s = (remaining % 60).toString().padStart(2, '0');
+        $('time').textContent = m + ':' + s;
+        $('label').textContent = NAME[phase];
+        prog.style.stroke = COL[phase];
+        prog.style.strokeDashoffset = CIRC * (1 - (total ? remaining / total : 0));
+        document.body.style.setProperty('--accent', COL[phase]);
+        document.querySelectorAll('.phase-tabs button').forEach((b) => {
+          const on = b.dataset.phase === phase; b.classList.toggle('on', on);
+          b.style.background = on ? COL[b.dataset.phase] : '';
+        });
+        $('toggle').textContent = running ? 'Pause' : (remaining < total ? 'Resume' : 'Start');
+        $('toggle').style.background = COL[phase];
+        // session dots: filled = focus rounds done toward the next long break
+        const dots = $('dots'); dots.innerHTML = '';
+        const filled = round % cfg.rounds; // focus rounds done toward the next long break
+        for (let i = 0; i < cfg.rounds; i++) { const d = document.createElement('div'); d.className = 'dot' + (i < filled ? ' done' : ''); dots.appendChild(d); }
+        $('meta').textContent = completed + (completed === 1 ? ' pomodoro' : ' pomodoros') + ' done';
+      }
+
+      function tick() {
+        remaining -= 1;
+        if (remaining <= 0) { remaining = 0; render(); return advance(); }
+        render();
+        try { host.emit({ kind: 'timer.tick', remaining, phase }); } catch (_) {}
+        if (remaining % 5 === 0) persist();
+      }
+
+      function setPhase(p, autostart) {
+        phase = p; total = durOf(p); remaining = total; render(); persist();
+        if (autostart) start(); else stop();
+      }
+
+      function advance() {
+        stop();
+        const ended = phase;
+        let next;
+        if (phase === 'work') { round += 1; completed += 1; next = (round % cfg.rounds === 0) ? 'long' : 'short'; }
+        else { next = 'work'; }
+        chime(ended === 'work'); // higher chime after focus, softer into focus
+        try { navigator.vibrate && navigator.vibrate([90, 40, 90]); } catch (_) {}
+        try { host.emit({ kind: 'timer.phaseEnd', phase: ended, next }); } catch (_) {}
+        setPhase(next, cfg.autoStart);
+      }
+
+      function start() {
+        if (running || remaining <= 0) return;
+        running = true; render();
+        timer = setInterval(tick, 1000);
+        persist();
+      }
+      function stop() { running = false; if (timer) { clearInterval(timer); timer = null; } render(); persist(); }
+
+      function reset() { stop(); remaining = total; render(); persist(); }
+      function skip() { advance(); }
+
+      // --- controls ---
+      $('toggle').onclick = () => running ? stop() : start();
+      $('reset').onclick = reset;
+      $('skip').onclick = skip;
+      document.querySelectorAll('.phase-tabs button').forEach((b) => b.onclick = () => setPhase(b.dataset.phase, false));
+      $('gear').onclick = () => $('cfg').classList.add('on');
+      $('cfg-done').onclick = () => {
+        cfg.work = clamp($('c-work').value, 1, 120); cfg.short = clamp($('c-short').value, 1, 60);
+        cfg.long = clamp($('c-long').value, 1, 60); cfg.rounds = clamp($('c-rounds').value, 1, 12);
+        cfg.autoStart = $('c-auto').checked;
+        persistCfg(); $('cfg').classList.remove('on');
+        if (!running) { total = durOf(phase); remaining = total; } render(); persist();
+      };
+      function clamp(v, lo, hi) { v = Math.round(Number(v) || lo); return Math.max(lo, Math.min(hi, v)); }
+      function syncCfgInputs() { $('c-work').value = cfg.work; $('c-short').value = cfg.short; $('c-long').value = cfg.long; $('c-rounds').value = cfg.rounds; $('c-auto').checked = !!cfg.autoStart; }
+
+      // --- agent command surface ---
+      if (host.commands && host.commands.handle) {
+        const H = (n, f) => host.commands.handle(n, f);
+        const state = () => ({ phase, remaining, total, running, round, completed });
+        H('start', (a) => { if (a && typeof a.ms === 'number') remaining = Math.max(1, Math.round(a.ms / 1000)); start(); return { ok: true, ...state() }; });
+        H('pause', () => { stop(); return { ok: true, ...state() }; });
+        H('reset', () => { reset(); return { ok: true, ...state() }; });
+        H('skip', () => { skip(); return { ok: true, ...state() }; });
+        H('getState', () => state());
+        H('configure', (a) => {
+          a = a || {};
+          for (const k of ['work', 'short', 'long', 'rounds']) if (typeof a[k] === 'number') cfg[k] = clamp(a[k], 1, k === 'work' ? 120 : k === 'rounds' ? 12 : 60);
+          if (typeof a.autoStart === 'boolean') cfg.autoStart = a.autoStart;
+          persistCfg(); syncCfgInputs(); if (!running) { total = durOf(phase); remaining = total; } render(); persist();
+          return { ok: true, config: cfg };
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,55 @@
+{
+  "name": "Timer",
+  "version": "2.0.0",
+  "description": "A Pomodoro focus timer: work sprints, short and long breaks, a session counter, and auto-advance. Durations are configurable, it chimes when a phase ends, and collaborators in other tabs see the alert too.",
+  "_meta": {
+    "ui": {
+      "resourceUri": "./index.html",
+      "mimeType": "text/html",
+      "interface": {
+        "description": "A focus timer with the Pomodoro technique: work sprints, short and long breaks, a session counter, and auto-advance. Durations are configurable, it chimes and pings collaborators at each phase change, and an agent can start / pause / skip / configure it.",
+        "commands": {
+          "start": {
+            "description": "Start or resume the current phase.",
+            "args": {
+              "ms": "number? (optional override of the remaining time)"
+            }
+          },
+          "pause": {
+            "description": "Pause the timer."
+          },
+          "reset": {
+            "description": "Reset the current phase to full and stop."
+          },
+          "skip": {
+            "description": "Skip to the next phase (work → break → work)."
+          },
+          "getState": {
+            "description": "Return { phase, remaining, total, running, round, completed }."
+          },
+          "configure": {
+            "description": "Set durations (minutes) and behaviour.",
+            "args": {
+              "work": "number?",
+              "short": "number?",
+              "long": "number?",
+              "rounds": "number?",
+              "autoStart": "boolean?"
+            }
+          }
+        },
+        "events": {
+          "tick": {
+            "description": "Fires every second while running; payload has { remaining, phase }."
+          },
+          "phaseEnd": {
+            "description": "Fires when a phase reaches zero; payload has { phase, next }."
+          }
+        }
+      }
+    },
+    "robutler": {
+      "v": 1
+    }
+  }
+}
